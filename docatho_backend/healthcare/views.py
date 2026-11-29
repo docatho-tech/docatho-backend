@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError
@@ -403,6 +404,13 @@ class AdminAppointmentSerializer(AppointmentSerializer):
         )
 
 
+# How far either side of "now" a `scheduled_at` may be and still count as an
+# instant consultation. Past covers the round trip and a slow phone; ahead
+# covers a patient who reads the checkout screen before paying.
+INSTANT_GRACE_PAST = timedelta(minutes=2)
+INSTANT_GRACE_AHEAD = timedelta(minutes=15)
+
+
 class AppointmentCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Appointment
@@ -448,6 +456,28 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
         """
         return (local_dt.weekday() + 1) % 7
 
+    @staticmethod
+    def _is_instant(doctor, scheduled_at, mode) -> bool:
+        """An online consultation starting now, with the doctor online for it.
+
+        The product sells "Instant Consultation, starting now", but the two
+        checks below only ever described a *scheduled* slot: "now" is in the
+        past by the time the request lands, and now is usually outside the
+        doctor's published hours. So every instant consultation 400d at the Pay
+        button. The doctor's own `is_online` toggle is the authority here — it
+        is what the patient app keys the "Available for Instant consultation"
+        badge off — and it supersedes the published window, which is what a
+        live toggle is for. The grace window is wide enough for a slow phone
+        and a user who sits on the checkout screen, and narrow enough that it
+        cannot be used to book a real slot outside the doctor's hours.
+        """
+        if mode != ConsultationMode.ONLINE or not doctor.is_online:
+            return False
+        now = timezone.now()
+        return (
+            now - INSTANT_GRACE_PAST <= scheduled_at <= now + INSTANT_GRACE_AHEAD
+        )
+
     def _validate_slot(self, doctor, scheduled_at, mode):
         """Refuse a time the doctor never offered.
 
@@ -456,7 +486,8 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
         leave. The availability screen in the partner app wrote hours that
         nothing read.
         """
-        if scheduled_at <= timezone.now():
+        instant = self._is_instant(doctor, scheduled_at, mode)
+        if not instant and scheduled_at <= timezone.now():
             raise serializers.ValidationError(
                 {"scheduled_at": "Pick a time in the future."},
             )
@@ -476,6 +507,12 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"scheduled_at": "That slot is already booked."},
             )
+
+        # An instant consultation is the doctor saying "I am free right now",
+        # which is exactly the claim the published window cannot make. The
+        # blocked-date and taken-slot checks above still stand.
+        if instant:
+            return
 
         active = doctor.availability_slots.filter(is_active=True)
         # A doctor who has never opened the availability screen has no hours at

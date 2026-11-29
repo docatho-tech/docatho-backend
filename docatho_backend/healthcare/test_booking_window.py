@@ -17,6 +17,7 @@ from docatho_backend.healthcare.models import AppointmentStatus
 from docatho_backend.healthcare.models import BlockedDate
 from docatho_backend.healthcare.models import DoctorAvailability
 from docatho_backend.healthcare.models import slot_is_taken
+from docatho_backend.healthcare.views import AppointmentCreateSerializer
 from docatho_backend.testing.factories import DoctorProfileFactory
 from docatho_backend.testing.factories import UserFactory
 
@@ -196,3 +197,60 @@ def test_doctor_detail_names_the_slots_already_gone(
     assert detail.status_code == 200
     taken = Appointment.objects.get().scheduled_at.isoformat()
     assert detail.data["booked_slots"] == [taken]
+
+
+def test_instant_consultation_books_outside_the_window(
+    doctor_with_monday_hours,
+    patient_client,
+):
+    """"Start now" is the one booking whose time is not a published slot.
+
+    The doctor's `is_online` toggle is the claim being trusted; `now` is almost
+    never inside the Monday 09:00-17:00 window.
+    """
+    doctor_with_monday_hours.is_online = True
+    doctor_with_monday_hours.save(update_fields=["is_online"])
+    response = _book(patient_client, doctor_with_monday_hours, timezone.now())
+    assert response.status_code == 201, response.data
+
+
+def test_instant_consultation_needs_the_doctor_online(
+    doctor_with_monday_hours,
+    patient_client,
+):
+    """is_online is False, so "now" is judged as any other scheduled time."""
+    response = _book(patient_client, doctor_with_monday_hours, timezone.now())
+    assert response.status_code == 400
+    assert "scheduled_at" in response.data
+
+
+def test_the_instant_grace_window_is_not_a_back_door(doctor_with_monday_hours):
+    """An hour either side of now is a scheduled booking, not an instant one.
+
+    Asserted on `_is_instant` rather than through the endpoint: an hour ahead
+    *is* a legal slot when the suite happens to run on a Monday morning, so the
+    status code cannot tell the two rules apart.
+    """
+    doctor_with_monday_hours.is_online = True
+    is_instant = AppointmentCreateSerializer._is_instant  # noqa: SLF001
+    now = timezone.now()
+    assert is_instant(doctor_with_monday_hours, now, "online")
+    assert not is_instant(doctor_with_monday_hours, now - timedelta(hours=1), "online")
+    assert not is_instant(doctor_with_monday_hours, now + timedelta(hours=1), "online")
+    # An in-clinic visit is never instant, however online the doctor is.
+    assert not is_instant(doctor_with_monday_hours, now, "in_clinic")
+
+
+def test_instant_consultation_respects_a_blocked_date(
+    doctor_with_monday_hours,
+    patient_client,
+):
+    doctor_with_monday_hours.is_online = True
+    doctor_with_monday_hours.save(update_fields=["is_online"])
+    BlockedDate.objects.create(
+        doctor=doctor_with_monday_hours,
+        date=timezone.localdate(),
+        reason="Leave",
+    )
+    response = _book(patient_client, doctor_with_monday_hours, timezone.now())
+    assert response.status_code == 400
