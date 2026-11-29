@@ -150,14 +150,26 @@ def test_a_request_with_no_file_is_refused(admin_client):
     assert response.status_code == 400
 
 
-def test_a_non_admin_cannot_upload(db):
+def test_a_patient_uploads_only_into_the_private_prefix(db):
+    """A patient attaches photos to a consultation thread, so they may upload.
+
+    What they may not do is put a medical photograph in the world-readable
+    public prefix, which is where every upload used to land. The private flag
+    is not theirs to set either way: it is forced.
+    """
     user = User.objects.create_user(phone="+919000000002", password="pw")
     client = APIClient()
     client.force_authenticate(user=user)
 
-    response = client.post(UPLOAD_URL, {"file": png_upload()}, format="multipart")
+    response = client.post(
+        UPLOAD_URL,
+        {"file": png_upload(), "private": "0"},
+        format="multipart",
+    )
 
-    assert response.status_code == 403
+    assert response.status_code == 201, response.data
+    assert response.data["url"].startswith("private:")
+    assert response.data["signed_url"]
 
 
 def test_an_anonymous_visitor_cannot_upload(db):

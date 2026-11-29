@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 from django.core.files.storage import default_storage
+from rest_framework import permissions
 from rest_framework import status
 from rest_framework.parsers import FormParser
 from rest_framework.parsers import MultiPartParser
@@ -21,8 +22,7 @@ from rest_framework.views import APIView
 
 from docatho_backend.healthcare.private_media import signed_url
 from docatho_backend.healthcare.private_media import store_private
-from docatho_backend.masters.permissions import IsAdmin
-from docatho_backend.masters.permissions import IsProvider
+from docatho_backend.masters.permissions import IsAdminOrProvider
 
 # Raster formats a browser will render inline, plus PDF for the verification
 # documents — a medical licence is rarely a photograph. SVG is deliberately
@@ -49,8 +49,12 @@ class ImageUploadView(APIView):
     caller is allowed to edit.
     """
 
-    permission_classes = [IsAdmin | IsProvider]
+    permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
+
+    @staticmethod
+    def _is_staff_or_partner(request) -> bool:
+        return IsAdminOrProvider().has_permission(request, None)
 
     def post(self, request):
         upload = request.FILES.get("file")
@@ -82,7 +86,17 @@ class ImageUploadView(APIView):
         # reference rather than a URL: a signed URL expires, so it must not be
         # the thing that gets stored. `signed_url` is included so the client
         # that just uploaded it can show it immediately.
-        if str(request.data.get("private", "")).lower() in ("1", "true", "yes"):
+        # A patient uploads one thing only: a photo or document they are
+        # attaching to a consultation thread, which is medical by definition.
+        # The public prefix is world-readable, so a patient's upload is forced
+        # private whatever it asks for — only staff and partners, who also
+        # upload catalogue and clinic images, get to choose.
+        asked_private = str(request.data.get("private", "")).lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        if asked_private or not self._is_staff_or_partner(request):
             ref = store_private(upload, prefix="documents")
             return Response(
                 {"url": ref, "key": ref, "signed_url": signed_url(ref)},
