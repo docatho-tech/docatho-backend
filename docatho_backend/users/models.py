@@ -192,3 +192,28 @@ class Address(BaseModel):
             Address.objects.filter(user=self.user).exclude(pk=self.pk).update(
                 is_default=False,
             )
+
+
+class Banner(BaseModel):
+    """A promotional card in the user app's home carousel.
+
+    Managed from the Django admin for now; the dashboard upload screen is a
+    separate, later feature. The image lands under `media/uploads/`, which is
+    the publicly readable prefix of the media bucket.
+    """
+
+    image = models.ImageField(upload_to="uploads/banners/")
+    link = models.CharField(
+        max_length=200,
+        default="/doctors",
+        help_text="App screen the banner opens, e.g. /doctors, /tests, /medicines.",
+    )
+    title = models.CharField(max_length=120, blank=True, default="")
+    order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ["order", "id"]
+
+    def __str__(self) -> str:
+        return self.title or f"Banner {self.pk}"

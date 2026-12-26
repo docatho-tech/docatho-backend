@@ -23,6 +23,7 @@ from docatho_backend.medicines.serializers import CategorySerializer
 from docatho_backend.orders.paginators import GenericPaginationClass
 from docatho_backend.users.helper import generate_otp
 from docatho_backend.users.models import Address
+from docatho_backend.users.models import Banner
 from docatho_backend.users.models import PhoneOtp
 from docatho_backend.users.models import User
 from docatho_backend.users.serializers import SendOtpSerializer
@@ -379,16 +380,19 @@ class DashboardView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        marketing_urls = [
-            "https://docatho-media.s3.ap-south-1.amazonaws.com/ad1.png",
-            "https://docatho-media.s3.ap-south-1.amazonaws.com/ad2.png",
-            "https://docatho-media.s3.ap-south-1.amazonaws.com/ad3.png",
+        # The three hardcoded ads lived on the old `docatho-media` bucket, which
+        # is disabled; every one 403'd and the carousel showed blank cards.
+        banners = [
+            {"image": request.build_absolute_uri(b.image.url), "link": b.link}
+            for b in Banner.objects.filter(is_active=True)
         ]
+        marketing_urls = [b["image"] for b in banners]
         categories_qs = Category.objects.filter(is_active=True)
         categories = CategorySerializer(categories_qs, many=True).data
         return Response(
             {
                 "marketing_urls": marketing_urls,
+                "banners": banners,
                 "categories": categories,
             },
             status=status.HTTP_200_OK,

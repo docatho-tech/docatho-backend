@@ -7,6 +7,7 @@ from django.utils.translation import gettext_lazy as _
 from .forms import UserAdminChangeForm
 from .forms import UserAdminCreationForm
 from .models import Address
+from .models import Banner
 from .models import PhoneOtp
 from .models import User
 
@@ -78,3 +79,9 @@ class AddressAdmin(admin.ModelAdmin):
         "country",
     ]
     ordering = ["-created_at"]
+
+
+@admin.register(Banner)
+class BannerAdmin(admin.ModelAdmin):
+    list_display = ["__str__", "link", "order", "is_active", "updated_at"]
+    list_editable = ["order", "is_active"]
