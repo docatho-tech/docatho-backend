@@ -52,6 +52,7 @@ from docatho_backend.healthcare.appointment_payments import settle_free_appointm
 from docatho_backend.healthcare.auto_accept import auto_accept_deadline
 from docatho_backend.healthcare.auto_accept import auto_accept_overdue
 from docatho_backend.healthcare.dashboard_stats import build_dashboard_stats
+from docatho_backend.healthcare.doctor_search import parse_doctor_query
 from docatho_backend.healthcare.models import AIChatMessage
 from docatho_backend.healthcare.models import AIChatSession
 from docatho_backend.healthcare.models import Appointment
@@ -82,9 +83,9 @@ from docatho_backend.healthcare.models import booked_slots
 from docatho_backend.healthcare.models import slot_is_taken
 from docatho_backend.healthcare.private_media import signed_url
 from docatho_backend.healthcare.private_media import stored_file_url
-from docatho_backend.healthcare.video import mint_video_token
 from docatho_backend.healthcare.video import consultation_chat_is_open
 from docatho_backend.healthcare.video import doctor_opened_thread
+from docatho_backend.healthcare.video import mint_video_token
 from docatho_backend.healthcare.video import patient_can_join_video
 from docatho_backend.healthcare.video import provider_can_join_video
 from docatho_backend.masters.buckets import APPOINTMENT_BUCKETS
@@ -1328,9 +1329,11 @@ class DoctorListAPIView(ListAPIView):
     serializer_class = DoctorListSerializer
     pagination_class = GenericPaginationClass
     permission_classes = [ReadOnlyOrAdmin]
+    # `?search=` is handled in get_queryset, not by SearchFilter: patients type
+    # "children doctor near me" or misspell a speciality, and a literal
+    # substring match returned nothing. See healthcare/doctor_search.py.
     filter_backends = [
         DjangoFilterBackend,
-        filters.SearchFilter,
         filters.OrderingFilter,
     ]
     search_fields = [
@@ -1356,7 +1359,30 @@ class DoctorListAPIView(ListAPIView):
             qs = self._filter_by_specialty(qs, specialty)
         if city:
             qs = qs.filter(clinic_city__icontains=city)
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            qs = qs.filter(self._search_q(search))
         return qs.distinct()
+
+    @classmethod
+    def _search_q(cls, term: str) -> Q:
+        stems, rest = parse_doctor_query(term)
+        q = Q()
+        if stems:
+            spec = Q()
+            for stem in stems:
+                spec |= Q(provider__specialty__icontains=stem) | Q(
+                    specialties__name__icontains=stem,
+                )
+            q &= spec
+        # What is left (a name, a city) matches the way SearchFilter did:
+        # every word must appear in at least one field.
+        for word in rest.split():
+            any_field = Q()
+            for field in cls.search_fields:
+                any_field |= Q(**{f"{field}__icontains": word})
+            q &= any_field
+        return q
 
     @staticmethod
     def _filter_by_specialty(qs, specialty: str):

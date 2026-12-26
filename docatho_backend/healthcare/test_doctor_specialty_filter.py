@@ -86,3 +86,21 @@ def test_an_unknown_specialty_id_matches_nobody(linked, unlinked, other):
 
     assert response.status_code == 200
     assert response.json()["results"] == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("term", "expected"),
+    [
+        ("skin doctor near me", {"Dr. Other"}),
+        ("dermatalogist", {"Dr. Other"}),
+        ("heart", {"Dr. Linked", "Dr. Unlinked"}),
+        ("Dr Unlinked", {"Dr. Unlinked"}),
+        ("doctor near me", {"Dr. Linked", "Dr. Unlinked", "Dr. Other"}),
+        ("children doctor", set()),
+    ],
+)
+def test_search_understands_everyday_words_and_typos(linked, unlinked, other, term, expected):
+    response = APIClient().get(URL, {"search": term})
+    assert response.status_code == 200
+    assert names(response) == expected
