@@ -67,6 +67,14 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class ProviderSerializer(serializers.ModelSerializer):
+    # The avatar the partner app shows. A doctor's face lives on DoctorProfile
+    # (it is what patients see in the user app); a centre's on `logo_url`.
+    photo_url = serializers.SerializerMethodField()
+
+    def get_photo_url(self, obj):
+        doctor = getattr(obj, "doctor_profile", None)
+        return (doctor and doctor.profile_picture) or obj.logo_url or ""
+
     class Meta:
         model = Provider
         fields = [
@@ -77,6 +85,7 @@ class ProviderSerializer(serializers.ModelSerializer):
             # The partner app's home header greets by name and shows where the
             # branch is underneath it, with the logo as the avatar.
             "logo_url",
+            "photo_url",
             "city",
             "location",
             "bank_account_name",

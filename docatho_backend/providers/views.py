@@ -172,7 +172,7 @@ class SendOTPAPIView(APIView):
         phone = request.data.get("phone")
         if find_user_by_phone(phone) is None:
             return Response(
-                {"detail": "User not found"},
+                {"detail": "This number is not registered as a Docatho partner. Ask the Docatho team to onboard it, then try again."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         otp_value = generate_otp()
@@ -203,7 +203,7 @@ class VerifyOTPAPIView(APIView):
         user = find_user_by_phone(phone)
         if user is None:
             return Response(
-                {"detail": "User not found"},
+                {"detail": "This number is not registered as a Docatho partner. Ask the Docatho team to onboard it, then try again."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
