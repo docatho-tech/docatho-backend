@@ -73,10 +73,10 @@ OPENAI_MODEL = env("OPENAI_MODEL", default="gpt-4o-mini")
 # only — the key never reaches a client. See healthcare/ai_service.py for the
 # guardrails every model answer passes through.
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
-# gemini-3.8-flash is the only model this key's project can call — the 2.5/3.x
-# names list fine but answer 404 "no longer available to new users" on
-# generateContent.
-GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.8-flash")
+# gemini-3.5-flash-lite answers in ~1s on this key (checked 2026-12-26).
+# gemini-3.8-flash hangs past 90s and 2.5-flash is 404 "no longer available to
+# new users", so do not switch back without a curl first.
+GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
 
 # 100ms video consultations
 HMS_APP_ACCESS_KEY = env("HMS_APP_ACCESS_KEY", default="")
