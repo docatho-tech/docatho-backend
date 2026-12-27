@@ -18,10 +18,13 @@ class MedicalSpecialty(BaseModel):
     name = models.CharField(max_length=120, unique=True)
     icon_url = models.URLField(blank=True, default="")
     is_active = models.BooleanField(default=True)
+    # Lower shows first in the apps. The client is sending the core order;
+    # it is set in the Django admin, ties fall back to the name.
+    display_order = models.PositiveSmallIntegerField(default=100)
 
     class Meta:
         verbose_name_plural = "medical specialties"
-        ordering = ["name"]
+        ordering = ["display_order", "name"]
 
     def __str__(self) -> str:
         return self.name

@@ -5,7 +5,8 @@ from docatho_backend.healthcare import models
 
 @admin.register(models.MedicalSpecialty)
 class MedicalSpecialtyAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_active")
+    list_display = ("name", "display_order", "is_active")
+    list_editable = ("display_order", "is_active")
 
 
 @admin.register(models.DoctorProfile)
