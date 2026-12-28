@@ -3418,6 +3418,23 @@ class AdminDoctorProfileSerializer(serializers.ModelSerializer):
             "review_count",
             "created_at",
         )
+        # The columns hold up to 999.999999, so without bounds a swapped or
+        # mistyped pair saves and the doctor sorts against a point off the map.
+        extra_kwargs = {
+            "clinic_latitude": {"min_value": -90, "max_value": 90},
+            "clinic_longitude": {"min_value": -180, "max_value": 180},
+        }
+
+    def validate(self, attrs):
+        """A pin is both coordinates or neither — half a pin sorts as no pin
+        while the detail screen tries to draw it."""
+        lat = attrs.get("clinic_latitude", getattr(self.instance, "clinic_latitude", None))
+        lng = attrs.get("clinic_longitude", getattr(self.instance, "clinic_longitude", None))
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError(
+                {"clinic_latitude": "Set latitude and longitude together, or clear both."},
+            )
+        return attrs
 
     def update(self, instance, validated_data):
         """Keep `Provider.specialty` in step with the specialties M2M.

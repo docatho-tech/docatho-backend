@@ -221,3 +221,38 @@ def test_resaving_a_doctors_own_number_is_allowed(admin_client, doctor):
     )
 
     assert response.status_code == 200, response.data
+
+
+def test_admin_can_set_and_clear_the_clinic_pin(admin_client, doctor):
+    """The pin is what the distance sort reads; admin is how it gets filled."""
+    response = admin_client.patch(
+        url_for(doctor),
+        {"clinic_latitude": "21.251400", "clinic_longitude": "81.629600"},
+        format="json",
+    )
+    assert response.status_code == 200, response.data
+    doctor.refresh_from_db()
+    assert float(doctor.clinic_latitude) == 21.2514
+
+    response = admin_client.patch(
+        url_for(doctor),
+        {"clinic_latitude": None, "clinic_longitude": None},
+        format="json",
+    )
+    assert response.status_code == 200, response.data
+    doctor.refresh_from_db()
+    assert doctor.clinic_latitude is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"clinic_latitude": "181", "clinic_longitude": "81.6"},  # swapped/out of range
+        {"clinic_latitude": "21.25"},  # half a pin
+    ],
+)
+def test_clinic_pin_refuses_impossible_values(admin_client, doctor, payload):
+    response = admin_client.patch(url_for(doctor), payload, format="json")
+    assert response.status_code == 400
+    doctor.refresh_from_db()
+    assert doctor.clinic_latitude is None
