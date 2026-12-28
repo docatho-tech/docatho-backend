@@ -197,8 +197,7 @@ class Address(BaseModel):
 class Banner(BaseModel):
     """A promotional card in the user app's home carousel.
 
-    Managed from the Django admin for now; the dashboard upload screen is a
-    separate, later feature. The image lands under `media/uploads/`, which is
+    Managed from the dashboard's /banners page (API in users/banners.py). The image lands under `media/uploads/`, which is
     the publicly readable prefix of the media bucket.
     """
 

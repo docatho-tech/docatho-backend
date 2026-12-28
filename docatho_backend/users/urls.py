@@ -4,6 +4,7 @@ from docatho_backend.users.views import RegisterView
 from docatho_backend.users.views import SendOTPApiView
 from docatho_backend.users.views import VerifyOtpAPIView
 
+from .banners import AdminBannerViewSet
 from .places import PlaceAutocompleteView
 from .places import PlaceDetailsView
 from .views import AdminLoginView
@@ -38,6 +39,18 @@ urlpatterns = [
     path("places/details/", PlaceDetailsView.as_view(), name="place-details"),
     path("admin-login/", AdminLoginView.as_view(), name="admin-login"),
     path("dashboard/", DashboardView.as_view(), name="dashboard"),
+    path(
+        "admin/banners/",
+        AdminBannerViewSet.as_view({"get": "list", "post": "create"}),
+        name="admin-banners",
+    ),
+    path(
+        "admin/banners/<int:pk>/",
+        AdminBannerViewSet.as_view(
+            {"get": "retrieve", "patch": "partial_update", "put": "update", "delete": "destroy"},
+        ),
+        name="admin-banner-detail",
+    ),
     path("profile/", UserProfileView.as_view(), name="profile"),
     path("users/list/", ListUsersAPIView.as_view(), name="list-users"),
     path("<int:pk>/detail/", UserDetailAPIView.as_view(), name="user-detail"),
