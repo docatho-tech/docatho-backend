@@ -441,3 +441,56 @@ def test_adding_a_partner_without_a_status_goes_live(auth_client):
     provider = Provider.objects.get(pk=response.data["id"])
     assert provider.onboarding_status == OnboardingStatus.APPROVED
     assert provider.invited_at is None
+
+
+def test_inviting_a_centre_stores_its_weekly_hours(auth_client):
+    from docatho_backend.healthcare.models import ProviderAvailability
+
+    admin = auth_client(AdminUserFactory())
+    payload = {
+        "name": "Raipur Pathlabs",
+        "provider_type": ProviderType.LAB.value,
+        "phone": "+919000000456",
+        "onboarding_status": OnboardingStatus.INVITED,
+        "availability": [
+            {"day_of_week": 1, "start_time": "08:00", "end_time": "20:00"},
+            {"day_of_week": 2, "start_time": "08:00", "end_time": "14:00"},
+        ],
+    }
+    response = admin.post("/api/providers/admin/list/", payload, format="json")
+    assert response.status_code == 201, response.data
+    hours = ProviderAvailability.objects.filter(provider_id=response.data["id"])
+    assert sorted(hours.values_list("day_of_week", flat=True)) == [1, 2]
+
+    # Re-inviting the same number must not duplicate the hours.
+    assert admin.post("/api/providers/admin/list/", payload, format="json").status_code == 201
+    assert hours.count() == 2
+
+    bad = {**payload, "phone": "+919000000457", "availability": [
+        {"day_of_week": 1, "start_time": "20:00", "end_time": "08:00"},
+    ]}
+    assert admin.post("/api/providers/admin/list/", bad, format="json").status_code == 400
+
+
+def test_inviting_a_doctor_stores_fees_and_slots(auth_client):
+    from docatho_backend.healthcare.models import DoctorAvailability
+    from docatho_backend.healthcare.models import DoctorProfile
+
+    admin = auth_client(AdminUserFactory())
+    response = admin.post(
+        "/api/providers/admin/list/",
+        {
+            "name": "Dr Sen",
+            "provider_type": ProviderType.DOCTOR.value,
+            "phone": "+919000000458",
+            "fee_online": "300",
+            "fee_in_clinic": "500",
+            "consultation_modes": ["online", "in_clinic"],
+            "availability": [{"day_of_week": 3, "start_time": "10:00", "end_time": "13:00"}],
+        },
+        format="json",
+    )
+    assert response.status_code == 201, response.data
+    profile = DoctorProfile.objects.get(provider_id=response.data["id"])
+    assert profile.fee_in_clinic == Decimal("500")
+    assert DoctorAvailability.objects.filter(doctor=profile).count() == 2

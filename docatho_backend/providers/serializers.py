@@ -254,6 +254,24 @@ class AdminProviderSerializer(serializers.ModelSerializer):
         ]
 
 
+class _WeeklySlotSerializer(serializers.Serializer):
+    """One day's opening hours as the invite wizard sends them.
+
+    ``day_of_week`` is Sunday-first (JS ``getDay()``), as everywhere else.
+    """
+
+    day_of_week = serializers.IntegerField(min_value=0, max_value=6)
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+
+    def validate(self, attrs):
+        if attrs["end_time"] <= attrs["start_time"]:
+            raise serializers.ValidationError(
+                {"end_time": "Closing time must be after opening time."},
+            )
+        return attrs
+
+
 class AdminProviderCreateSerializer(serializers.Serializer):
     """Onboard a provider from the admin portal.
 
@@ -336,6 +354,28 @@ class AdminProviderCreateSerializer(serializers.Serializer):
         required=False,
     )
 
+    # The wizard's "Availability" / "Available Timings" step. It was collected
+    # and never sent, so every centre onboarded from the dashboard had no hours
+    # and could not be booked until someone re-entered them elsewhere.
+    availability = _WeeklySlotSerializer(many=True, required=False)
+    # Doctor fee step, dropped for the same reason.
+    fee_online = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, required=False,
+    )
+    fee_in_clinic = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, required=False,
+    )
+    consultation_modes = serializers.ListField(
+        child=serializers.ChoiceField(choices=["online", "in_clinic", "home_visit"]),
+        required=False,
+    )
+
+    def validate_availability(self, slots):
+        days = [slot["day_of_week"] for slot in slots]
+        if len(days) != len(set(days)):
+            raise serializers.ValidationError("Each day can appear only once.")
+        return slots
+
     #: Written straight onto the Provider when the wizard sends them.
     PROFILE_FIELDS = (
         "logo_url",
@@ -390,6 +430,7 @@ class AdminProviderCreateSerializer(serializers.Serializer):
             self._apply_profile(provider, validated_data)
             provider.save()
             self._ensure_doctor_profile(provider, validated_data)
+            self._write_availability(provider, validated_data)
             return provider
         provider = Provider(
             user=user,
@@ -400,7 +441,38 @@ class AdminProviderCreateSerializer(serializers.Serializer):
         self._apply_profile(provider, validated_data)
         provider.save()
         self._ensure_doctor_profile(provider, validated_data)
+        self._write_availability(provider, validated_data)
         return provider
+
+    def _write_availability(self, provider: Provider, validated_data: dict) -> None:
+        """Store the wizard's weekly hours. Existing slots win: re-inviting a
+        partner must not duplicate (or clobber) hours already edited since."""
+        slots = validated_data.get("availability")
+        if not slots:
+            return
+        from docatho_backend.healthcare.models import DoctorAvailability
+        from docatho_backend.healthcare.models import ProviderAvailability
+
+        if provider.provider_type == ProviderType.DOCTOR.value:
+            profile = provider.doctor_profile
+            modes = profile.consultation_modes or ["online"]
+            for slot in slots:
+                for mode in modes:
+                    DoctorAvailability.objects.get_or_create(
+                        doctor=profile,
+                        day_of_week=slot["day_of_week"],
+                        start_time=slot["start_time"],
+                        consultation_mode=mode,
+                        defaults={"end_time": slot["end_time"]},
+                    )
+            return
+        for slot in slots:
+            ProviderAvailability.objects.get_or_create(
+                provider=provider,
+                day_of_week=slot["day_of_week"],
+                start_time=slot["start_time"],
+                defaults={"end_time": slot["end_time"]},
+            )
 
     def _ensure_doctor_profile(self, provider: Provider, validated_data: dict) -> None:
         if provider.provider_type != ProviderType.DOCTOR.value:
@@ -422,5 +494,10 @@ class AdminProviderCreateSerializer(serializers.Serializer):
         if qualifications:
             profile.qualifications = qualifications
             updated.append("qualifications")
+        for field in ("fee_online", "fee_in_clinic", "consultation_modes"):
+            value = validated_data.get(field)
+            if value is not None:
+                setattr(profile, field, value)
+                updated.append(field)
         if updated:
             profile.save(update_fields=[*updated, "updated_at"])
