@@ -16,6 +16,7 @@ from docatho_backend.notifications.models import NotificationType
 from docatho_backend.testing.factories import AdminUserFactory
 from docatho_backend.testing.factories import DiagnosticTestFactory
 from docatho_backend.testing.factories import DoctorProfileFactory
+from docatho_backend.testing.factories import ProviderFactory
 from docatho_backend.testing.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -139,6 +140,32 @@ def test_diagnostic_booking_create_notifies_patient(auth_client):
     call = mock_notify.call_args
     assert call.args[0] == patient
     assert call.args[1] == NotificationType.DIAG_BOOKING_REQUESTED
+
+
+def test_diagnostic_booking_create_notifies_center(auth_client):
+    patient = UserFactory()
+    center = ProviderFactory(provider_type="Diagnostic Center")
+    test = DiagnosticTestFactory(price=Decimal("550.00"))
+    client = auth_client(patient)
+
+    with patch("docatho_backend.healthcare.views.notify") as mock_notify:
+        resp = client.post(
+            "/api/healthcare/diagnostic-bookings/",
+            {
+                "test_ids": [test.id],
+                "center": center.id,
+                "patient_address": "221B Baker Street",
+                "scheduled_date": (timezone.localdate() + timedelta(days=3)).isoformat(),
+            },
+            format="json",
+        )
+
+    assert resp.status_code == 201, resp.content
+    recipients = [c.args[0] for c in mock_notify.call_args_list]
+    assert recipients == [patient, center.user]
+    assert mock_notify.call_args_list[1].args[1] == NotificationType.DIAG_BOOKING_REQUESTED
+    booking_id = resp.json()["id"]
+    assert mock_notify.call_args_list[1].kwargs["data"] == {"diagnostic_booking_id": booking_id}
 
 
 def test_admin_diagnostic_booking_status_notifies_patient(auth_client):

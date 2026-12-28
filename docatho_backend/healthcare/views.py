@@ -1257,6 +1257,18 @@ def _notify_diagnostic_booking_requested(booking):
         "Your diagnostic test booking has been received and is pending confirmation.",
         data=_diagnostic_booking_notification_data(booking),
     )
+    # The centre has to hear about it too, or a new booking only surfaces when
+    # the lab happens to open its queue. Its notification list already renders
+    # this type as "New booking" and opens the booking from it.
+    center_user = booking.center.user if booking.center_id else None
+    if center_user:
+        notify(
+            center_user,
+            NotificationType.DIAG_BOOKING_REQUESTED,
+            f"{booking.patient.name} booked a test",
+            "Open the booking to confirm it.",
+            data=_diagnostic_booking_notification_data(booking),
+        )
 
 
 def _notify_diagnostic_booking_status_change(booking, new_status):
