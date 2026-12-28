@@ -118,6 +118,8 @@ class DoctorListSerializer(serializers.ModelSerializer):
     name = serializers.CharField(source="provider.name", read_only=True)
     specialty = serializers.CharField(source="provider.specialty", read_only=True)
     specialties = MedicalSpecialtySerializer(many=True, read_only=True)
+    # Only the list annotates `distance` (from `?lat=&lng=`); elsewhere null.
+    distance_km = serializers.SerializerMethodField()
 
     class Meta:
         model = DoctorProfile
@@ -145,7 +147,12 @@ class DoctorListSerializer(serializers.ModelSerializer):
             "is_online",
             "is_verified",
             "verification_status",
+            "distance_km",
         )
+
+    def get_distance_km(self, obj) -> float | None:
+        value = getattr(obj, "distance", None)
+        return round(value, 1) if value is not None else None
 
 
 class DoctorDetailSerializer(DoctorListSerializer):
@@ -1354,16 +1361,24 @@ class DoctorListAPIView(ListAPIView):
         "clinic_city",
         "biography",
     ]
-    ordering_fields = ["rating_avg", "fee_online", "experience_years", "created_at"]
+    # `distance` needs `?lat=&lng=`; without them, or for a clinic with no
+    # coordinates, it is NULL, which Postgres sorts last on ascending order.
+    ordering_fields = [
+        "rating_avg",
+        "fee_online",
+        "experience_years",
+        "created_at",
+        "distance",
+    ]
 
     def get_queryset(self):
-        qs = (
+        qs = self._annotate_distance(
             DoctorProfile.objects.filter(
                 is_verified=True,
                 verification_status=VerificationStatus.APPROVED,
             )
             .select_related("provider")
-            .prefetch_related("specialties")
+            .prefetch_related("specialties"),
         )
         specialty = self.request.query_params.get("specialty")
         city = self.request.query_params.get("city")
@@ -1375,6 +1390,16 @@ class DoctorListAPIView(ListAPIView):
         if search:
             qs = qs.filter(self._search_q(search))
         return qs.distinct()
+
+    def _annotate_distance(self, qs):
+        """Same contract as the centres list: always annotate, null if unknown."""
+        lat = _float_param(self.request, "lat")
+        lng = _float_param(self.request, "lng")
+        if lat is None or lng is None:
+            return qs.annotate(distance=Value(None, output_field=FloatField()))
+        return qs.annotate(
+            distance=_distance_km(lat, lng, "clinic_latitude", "clinic_longitude"),
+        )
 
     @classmethod
     def _search_q(cls, term: str) -> Q:
@@ -1831,7 +1856,7 @@ def _float_param(request, name):
         raise serializers.ValidationError({name: "Must be a number."}) from None
 
 
-def _distance_km(lat, lng):
+def _distance_km(lat, lng, lat_field="latitude", lng_field="longitude"):
     """Straight-line km from (lat, lng), as an equirectangular approximation.
 
     Good to a few metres over a city, needs no PostGIS, and keeps distance in
@@ -1844,8 +1869,8 @@ def _distance_km(lat, lng):
     return ExpressionWrapper(
         111.32
         * Sqrt(
-            Power(Cast("latitude", FloatField()) - lat, 2)
-            + Power((Cast("longitude", FloatField()) - lng) * lng_scale, 2),
+            Power(Cast(lat_field, FloatField()) - lat, 2)
+            + Power((Cast(lng_field, FloatField()) - lng) * lng_scale, 2),
         ),
         output_field=FloatField(),
     )
